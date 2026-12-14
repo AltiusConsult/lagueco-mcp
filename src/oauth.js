@@ -176,12 +176,17 @@ ${erro ? `<div class="erro">${esc(erro)}</div>` : ""}
 <p class="nota">A Lagueco é um produto da Altius Analytics. <a href="https://altiusanalytics.com.br/privacidade">Política de privacidade</a>.</p>
 </main></body></html>`;
 }
-function enviarPagina(res, html, status = 200) {
+/** Origem do endereço de retorno do assistente: entra no form-action, senão o Chrome bloqueia o redirecionamento
+ *  que vem depois do envio do formulário (o botão Autorizar parecia não fazer nada). */
+function origemRetorno(uri) {
+  try { const u = new URL(uri); return /^https?:$/.test(u.protocol) ? u.origin : null; } catch { return null; }
+}
+function enviarPagina(res, html, status = 200, retorno = null) {
   res.statusCode = status;
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("X-Frame-Options", "DENY");
-  res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+  res.setHeader("Content-Security-Policy", `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${retorno ? ` ${retorno}` : ""}; frame-ancestors 'none'`);
   res.end(html);
 }
 
@@ -196,7 +201,7 @@ export async function autorizar(req, res) {
       t: "pedido", c: q.client_id, r: q.redirect_uri, s: q.state ?? null,
       cc: q.code_challenge, res: q.resource ?? null, exp: agora() + 15 * 60,
     });
-    return enviarPagina(res, pagina({ nomeCliente: v.cliente.n, pedido }));
+    return enviarPagina(res, pagina({ nomeCliente: v.cliente.n, pedido }), 200, origemRetorno(q.redirect_uri));
   }
   if (req.method !== "POST") return erroOAuth(res, 405, "invalid_request", "Use GET ou POST.");
 
@@ -205,7 +210,7 @@ export async function autorizar(req, res) {
   if (!p) return enviarPagina(res, "<p>O pedido expirou. Volte ao assistente e tente conectar de novo.</p>", 400);
   const cliente = abrir(p.c, "cliente");
   const chave = String(f.chave || "").trim();
-  const repetir = (erro) => enviarPagina(res, pagina({ nomeCliente: cliente?.n ?? "o assistente", pedido: f.pedido, erro }), 400);
+  const repetir = (erro) => enviarPagina(res, pagina({ nomeCliente: cliente?.n ?? "o assistente", pedido: f.pedido, erro }), 400, origemRetorno(p.r));
   if (!chave) return repetir("Informe a chave.");
 
   let conta;
